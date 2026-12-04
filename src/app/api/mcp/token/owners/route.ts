@@ -17,7 +17,7 @@ export const GET = withPermission("mcp.token.manage", async (_request, _context,
     const users = await listUserIdentities();
     return NextResponse.json({
       me: user.id,
-      users: users.map((item) => ({ id: item.id, email: item.email, roleName: item.roleName, disabled: item.disabled })),
+      users: users.map((item) => ({ id: item.id, name: item.displayName?.trim() || item.username, roleName: item.roleName, disabled: item.disabled })),
     });
   } catch (error) {
     return NextResponse.json({ error: apiErrorMessage(error, "无法读取账号清单。") }, { status: apiErrorStatus(error) });

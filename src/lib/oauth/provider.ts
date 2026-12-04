@@ -16,7 +16,7 @@ export type OAuthProvider = {
   /** 客户端该去哪个授权服务器拿令牌：本地实现就是自己。 */
   authorizationServer(origin: string): string;
   /** 签一枚访问令牌（只有本地实现会用到；接外部 AS 时这条不用实现）。 */
-  issueAccessToken(input: { userId: string; email: string; clientId: string }): Promise<string>;
+  issueAccessToken(input: { userId: string; username: string; clientId: string }): Promise<string>;
   /** 验一枚访问令牌 → 平台账号；验不过一律 null。 */
   verifyAccessToken(token: string): Promise<PlatformUserView | null>;
 };

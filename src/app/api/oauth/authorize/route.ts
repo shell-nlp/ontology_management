@@ -32,7 +32,7 @@ export const GET = withPublic(async (request: NextRequest) => {
       client: { id: check.client.id, name: check.client.name, source: check.client.source, redirectUri: check.redirectUri },
       scope: check.scope,
       /** 已经登录就直接显示"用哪个账号授权"，没登录页面会先让人登录。 */
-      user: user ? { email: user.email, roleName: user.roleName } : null,
+      user: user ? { name: user.displayName?.trim() || user.username, roleName: user.roleName } : null,
     });
   } catch (error) {
     return NextResponse.json({ error: "server_error", error_description: apiErrorMessage(error, "读取授权请求失败。") }, { status: apiErrorStatus(error) });

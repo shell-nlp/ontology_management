@@ -12,7 +12,9 @@ import { withPermission } from "@/lib/platform/route-guard";
  * 所以这里只挡空密码，界面会提示"平台不校验强度，请自己用足够长的密码"。
  */
 const userCreateInput = z.object({
-  email: z.string().trim().email().max(200),
+  username: z.string().trim().min(1).max(40),
+  displayName: z.string().trim().max(40).optional(),
+  email: z.union([z.literal(""), z.string().trim().email().max(200)]).optional(),
   password: z.string().min(1).max(200),
   roleId: z.string().trim().min(1).max(60),
 });
@@ -32,7 +34,7 @@ export const POST = withPermission("users.manage", async (request: NextRequest, 
     await writeAuditEntry({
       action: "USER_CREATED",
       actorId: actor.id,
-      details: { userId: created.id, email: created.email, roleId: created.roleId, roleName: created.roleName },
+      details: { userId: created.id, username: created.username, displayName: created.displayName, email: created.email, roleId: created.roleId, roleName: created.roleName },
     });
     return NextResponse.json({ user: created, users: await listUsers() });
   } catch (error) {

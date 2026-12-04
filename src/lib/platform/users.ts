@@ -18,6 +18,8 @@ import { can, effectivePermissions, isBuiltinRole, normalizePermissions, type Pe
  */
 
 export const ROLE_NAME_MAX = 30;
+export const USERNAME_MAX = 40;
+export const DISPLAY_NAME_MAX = 40;
 /** 平台**不校验密码强度**（用户明确要求），只挡空密码；界面会提示自行用足够长的密码。 */
 export const MIN_PASSWORD_MESSAGE = "密码不能为空。";
 
@@ -33,7 +35,12 @@ export type RoleRecord = {
 
 export type UserRecord = {
   id: string;
-  email: string;
+  /** 登录账号。 */
+  username: string;
+  /** 展示名；为空时界面回退显示账号。 */
+  displayName: string | null;
+  /** 邮箱：个人信息，可空。 */
+  email: string | null;
   roleId: string;
   roleName: string;
   disabled: boolean;
@@ -49,9 +56,25 @@ function normalizeRoleName(name: unknown): string {
   return text;
 }
 
-function normalizeEmail(email: unknown): string {
+function normalizeUsername(username: unknown): string {
+  const text = typeof username === "string" ? username.trim().toLowerCase() : "";
+  if (!text) throw new Error("账号不能为空。");
+  if (text.length > USERNAME_MAX) throw new Error(`账号最多 ${USERNAME_MAX} 个字符。`);
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u.test(text)) throw new Error("账号只能包含字母、数字、点、下划线或短横线，且不能以符号开头。");
+  return text;
+}
+
+function normalizeDisplayName(displayName: unknown): string | null {
+  const text = typeof displayName === "string" ? displayName.trim() : "";
+  if (!text) return null;
+  if (text.length > DISPLAY_NAME_MAX) throw new Error(`展示名最多 ${DISPLAY_NAME_MAX} 个字。`);
+  return text;
+}
+
+function normalizeEmail(email: unknown): string | null {
   const text = typeof email === "string" ? email.trim().toLowerCase() : "";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) throw new Error("邮箱格式不对。");
+  if (!text) return null;
+  if (text.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) throw new Error("邮箱格式不对。");
   return text;
 }
 
@@ -151,6 +174,8 @@ async function decorate(users: PlatformUserEntity[], roles: RoleEntity[]): Promi
   const names = new Map(roles.map((role) => [role.id, role.name]));
   return users.map((user) => ({
     id: user.id,
+    username: user.username,
+    displayName: user.displayName,
     email: user.email,
     roleId: user.roleId,
     roleName: names.get(user.roleId) ?? "（角色已删）",
@@ -161,7 +186,7 @@ async function decorate(users: PlatformUserEntity[], roles: RoleEntity[]): Promi
 
 export async function listUsers(): Promise<UserRecord[]> {
   const [userRepo, roleRepo] = await Promise.all([platformRepo(PlatformUserEntity), platformRepo(RoleEntity)]);
-  const [users, roles] = await Promise.all([userRepo.find({ order: { email: "ASC" } }), roleRepo.find()]);
+  const [users, roles] = await Promise.all([userRepo.find({ order: { username: "ASC" } }), roleRepo.find()]);
   return decorate(users, roles);
 }
 
@@ -176,33 +201,48 @@ export async function countActiveManagers(exceptUserId?: string): Promise<number
   return users.filter((user) => !user.disabledAt && user.id !== exceptUserId && managerRoles.has(user.roleId)).length;
 }
 
-export async function createUser(input: { email: unknown; password: unknown; roleId: unknown }): Promise<UserRecord> {
+export async function createUser(input: { username: unknown; displayName?: unknown; email?: unknown; password: unknown; roleId: unknown }): Promise<UserRecord> {
+  const username = normalizeUsername(input.username);
+  const displayName = normalizeDisplayName(input.displayName);
   const email = normalizeEmail(input.email);
   const password = normalizePassword(input.password);
   const roleId = typeof input.roleId === "string" ? input.roleId.trim() : "";
   const role = await findRoleRecord(roleId);
   if (!role) throw new Error("要选一个存在的角色。");
   const repo = await platformRepo(PlatformUserEntity);
-  if (await repo.findOne({ where: { email } })) throw new Error(`已经有一个账号用 ${email} 了。`);
+  if (await repo.findOne({ where: { username } })) throw new Error(`已经有一个账号叫「${username}」了。`);
+  if (email && (await repo.findOne({ where: { email } }))) throw new Error(`已经有一个账号用 ${email} 了。`);
   const id = randomUUID();
   const now = new Date();
-  await repo.insert({ id, email, passwordHash: await bcrypt.hash(password, 12), roleId, disabledAt: null, createdAt: now });
-  return { id, email, roleId, roleName: role.name, disabled: false, createdAt: now.toISOString() };
+  await repo.insert({ id, username, displayName, email, passwordHash: await bcrypt.hash(password, 12), roleId, disabledAt: null, createdAt: now });
+  return { id, username, displayName, email, roleId, roleName: role.name, disabled: false, createdAt: now.toISOString() };
 }
 
 /**
- * 改用户：角色 / 密码 / 停用，三样都可选。
+ * 改用户：展示名 / 邮箱 / 角色 / 密码 / 停用，都可选。
  *
  * 改角色或停用前先看"还剩几个能管用户的启用账号"——**不能把最后一个弄没**，
- * 那也是平台当场锁死。改密码不涉及这条。
+ * 那也是平台当场锁死。改展示名、邮箱、密码不涉及这条。
  */
-export async function updateUser(id: string, input: { roleId?: unknown; password?: unknown; disabled?: unknown }): Promise<UserRecord> {
+export async function updateUser(id: string, input: { displayName?: unknown; email?: unknown; roleId?: unknown; password?: unknown; disabled?: unknown }): Promise<UserRecord> {
   const [userRepo, roleRepo] = await Promise.all([platformRepo(PlatformUserEntity), platformRepo(RoleEntity)]);
   const user = await userRepo.findOne({ where: { id } });
   if (!user) throw new Error("这个账号不存在，可能已经被删掉了。");
 
   const patch: Partial<PlatformUserEntity> = {};
   let roleName = (await roleRepo.findOne({ where: { id: user.roleId } }))?.name ?? "（角色已删）";
+
+  if (input.displayName !== undefined) {
+    patch.displayName = normalizeDisplayName(input.displayName);
+  }
+
+  if (input.email !== undefined) {
+    const email = normalizeEmail(input.email);
+    if (email && email !== user.email && (await userRepo.findOne({ where: { email } }))) {
+      throw new Error(`已经有一个账号用 ${email} 了。`);
+    }
+    patch.email = email;
+  }
 
   if (input.roleId !== undefined) {
     const roleId = String(input.roleId).trim();
@@ -233,7 +273,9 @@ export async function updateUser(id: string, input: { roleId?: unknown; password
   if (Object.keys(patch).length) await userRepo.update({ id }, patch);
   return {
     id: user.id,
-    email: user.email,
+    username: user.username,
+    displayName: patch.displayName !== undefined ? patch.displayName : user.displayName,
+    email: patch.email !== undefined ? patch.email : user.email,
     roleId: patch.roleId ?? user.roleId,
     roleName,
     disabled: patch.disabledAt !== undefined ? Boolean(patch.disabledAt) : Boolean(user.disabledAt),
@@ -253,6 +295,8 @@ export async function deleteUser(id: string): Promise<UserRecord> {
   await userRepo.delete({ id });
   return {
     id: user.id,
+    username: user.username,
+    displayName: user.displayName,
     email: user.email,
     roleId: user.roleId,
     roleName,

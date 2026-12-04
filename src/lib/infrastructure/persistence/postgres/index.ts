@@ -123,7 +123,7 @@ function cacheEntry() {
   return cache.__ontologyPlatform;
 }
 
-/** 建表 / 改列：幂等迁移按顺序执行，随后补齐首个管理员。 */
+/** 建表 / 改列：按顺序执行**未记账**的迁移，随后补齐首个管理员。 */
 export async function ensurePlatformSchema(): Promise<void> {
   const entry = cacheEntry();
   entry.schema ??= bootstrapPlatformSchema(entry.source).catch((error) => {
@@ -134,14 +134,52 @@ export async function ensurePlatformSchema(): Promise<void> {
   return entry.schema;
 }
 
+/**
+ * 迁移记账表：只跑没记过的迁移。
+ *
+ * 老库里这张表还是空的，首次升级会把 18 支迁移全量重跑一遍再记账 —— 每支仍然是幂等的，
+ * 所以这一步是安全的，也保留为双保险：**记账与执行不在同一个事务里**，进程如果死在
+ * "迁移跑完、还没 INSERT"之间，下次启动会重跑同一支。
+ */
+const SCHEMA_MIGRATIONS_TABLE = "ontology_platform.schema_migrations";
+
+/** 建账本表。schema 先建：全新库上 0001 还没跑，账本不能等它。 */
+async function ensureMigrationsTable(): Promise<void> {
+  await withPlatformQueryRunner(async (runner) => {
+    await runner.query("CREATE SCHEMA IF NOT EXISTS ontology_platform");
+    await runner.query(`
+      CREATE TABLE IF NOT EXISTS ${SCHEMA_MIGRATIONS_TABLE} (
+        name TEXT PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    // 平台库的契约：每张表、每一列都必须有注释（见 tests/lib/platform-schema-comments）。
+    await runner.query(`COMMENT ON TABLE ${SCHEMA_MIGRATIONS_TABLE} IS '迁移记账表：记录已经执行过的迁移，启动时只跑没记过的。'`);
+    await runner.query(`COMMENT ON COLUMN ${SCHEMA_MIGRATIONS_TABLE}.name IS '迁移类名，主键。'`);
+    await runner.query(`COMMENT ON COLUMN ${SCHEMA_MIGRATIONS_TABLE}.applied_at IS '执行时间。'`);
+  });
+}
+
+async function appliedMigrationNames(): Promise<Set<string>> {
+  return withPlatformQueryRunner(async (runner) => {
+    const rows = await runner.query(`SELECT name FROM ${SCHEMA_MIGRATIONS_TABLE}`);
+    return new Set<string>((rows as { name: string }[]).map((row) => row.name));
+  });
+}
+
 async function bootstrapPlatformSchema(source: DataSource) {
   if (!source.isInitialized) await source.initialize();
   // 迁移里有 "先 DROP 约束再 ADD" 这类两步操作，多实例同时启动会互相踩，用库级锁串起来。
   await withAdvisoryLock("ontology_platform_schema", async () => {
+    await ensureMigrationsTable();
+    const applied = await appliedMigrationNames();
     for (const migration of PLATFORM_MIGRATIONS) {
+      if (applied.has(migration.name)) continue;
       await withPlatformQueryRunner(async (runner) => {
         try {
           await migration.up(runner);
+          // 成功才记账，失败绝不写：半成品不能被当成"已迁移"而在下次启动时跳过。
+          await runner.query(`INSERT INTO ${SCHEMA_MIGRATIONS_TABLE} (name) VALUES ($1) ON CONFLICT (name) DO NOTHING`, [migration.name]);
         } catch (error) {
           /*
            * 迁移失败 = 整个平台不可用，而路由层会把异常吞成一句笼统的"请求无效"，
@@ -164,13 +202,13 @@ async function bootstrapPlatformSchema(source: DataSource) {
 async function ensureBootstrapAdmin(source: DataSource) {
   const users = source.getRepository(PlatformUserEntity);
   if (await users.count()) return;
-  const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
+  const username = process.env.BOOTSTRAP_ADMIN_USERNAME?.trim().toLowerCase() ?? "";
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
-  if (!email || !password) {
-    throw new Error("平台库还没有用户，请配置 BOOTSTRAP_ADMIN_EMAIL 和 BOOTSTRAP_ADMIN_PASSWORD。");
+  if (!username || !password) {
+    throw new Error("平台库还没有用户，请配置 BOOTSTRAP_ADMIN_USERNAME 和 BOOTSTRAP_ADMIN_PASSWORD。");
   }
   // 首个账号拿内置的 admin 角色（roles 表由迁移 0004 建好并同步内置角色）。
-  await users.insert({ id: randomUUID(), email, passwordHash: await bcrypt.hash(password, 12), roleId: "admin", disabledAt: null });
+  await users.insert({ id: randomUUID(), username, passwordHash: await bcrypt.hash(password, 12), roleId: "admin", disabledAt: null });
 }
 
 /**

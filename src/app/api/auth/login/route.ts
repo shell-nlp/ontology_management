@@ -1,23 +1,26 @@
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
-import { apiErrorMessage, createSession, findUserByEmail } from "@/lib/platform/auth";
+import { createSession, findUserByUsername } from "@/lib/platform/auth";
 import { withPublic } from "@/lib/platform/route-guard";
 
 /**
  * 登录：验密码，发一枚**平台会话 JWT**。
  *
+ * 登录身份是普通**账号**（`username`）；邮箱只是个人信息，不参与登录。
  * 令牌放在响应体里（`token`），由前端自己存、自己加到 `Authorization: Bearer` 上
  * —— 2026-10-09 起不再下发 Cookie（见 `@/lib/session-token` 的说明）。
- * 所以这个接口是**公开**的：除了邮箱密码，没有任何前置凭据。
+ * 所以这个接口是**公开**的：除了账号密码，没有任何前置凭据。
  */
 export const POST = withPublic(async (request: NextRequest) => {
   try {
-    const body = await request.json() as { email?: string; password?: string };
-    if (!body.email || !body.password) return NextResponse.json({ error: "邮箱和密码不能为空。" }, { status: 400 });
-    const user = await findUserByEmail(body.email);
-    if (!user || !(await bcrypt.compare(body.password, user.password_hash))) return NextResponse.json({ error: "邮箱或密码不正确。" }, { status: 401 });
+    const body = await request.json() as { username?: string; password?: string };
+    if (!body.username || !body.password) return NextResponse.json({ error: "账号和密码不能为空。" }, { status: 400 });
+    const user = await findUserByUsername(body.username);
+    if (!user || !(await bcrypt.compare(body.password, user.password_hash))) return NextResponse.json({ error: "账号或密码不正确。" }, { status: 401 });
     return NextResponse.json({
       id: user.id,
+      username: user.username,
+      displayName: user.displayName,
       email: user.email,
       roleId: user.roleId,
       roleName: user.roleName,

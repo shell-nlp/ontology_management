@@ -148,8 +148,8 @@ cp .env.example .env.local
 | `AUTH_SECRET` | ✅ | ≥32 位随机串，签署会话令牌（JWT） |
 | `GRAPH_ENDPOINT_HOST_ALIAS` | 可选 | Jena 端点主机名改写；容器默认 `localhost=host.docker.internal`，外部服务可覆盖 |
 | `MCP_API_TOKEN` | 可选 | 外部 MCP 客户端访问 `/api/mcp` 用的 Bearer 令牌；平台只把它当一条只读兜底（正规做法是在「MCP 调试 → MCP 接入」里生成，可多条、可撤销） |
-| `MCP_API_TOKEN_USER` | 配 `MCP_API_TOKEN` 时必填 | 这条令牌代表哪个账号（账号邮箱）：MCP 调用按那个账号的角色权限判，账号停用 / 改角色立即生效 |
-| `BOOTSTRAP_ADMIN_EMAIL` | 首次 | 首个管理员邮箱 |
+| `MCP_API_TOKEN_USER` | 配 `MCP_API_TOKEN` 时必填 | 这条令牌代表哪个账号（账号，也接受邮箱）：MCP 调用按那个账号的角色权限判，账号停用 / 改角色立即生效 |
+| `BOOTSTRAP_ADMIN_USERNAME` | 首次 | 首个管理员账号 |
 | `BOOTSTRAP_ADMIN_PASSWORD` | 首次 | 首个管理员密码 |
 | `ONTOLOGY_VERSION_DIR` | 可选 | 旧部署的磁盘快照目录；**只在把历史版本一次性迁进平台库时读取**，新部署不需要 |
 
@@ -165,7 +165,7 @@ pnpm dev
 ### 3. 首次初始化
 
 无需手动调用接口。首次访问平台时自动创建 `ontology_platform` Schema；若用户表为空，
-平台会用 `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` 创建首个管理员。
+平台会用 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` 创建首个管理员。
 已有用户时不会重新创建，也不会因修改环境变量而重置密码。
 `POST /api/bootstrap` 暂时保留给旧调用方；自动初始化后调用它会返回 `409`。
 

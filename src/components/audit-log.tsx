@@ -19,7 +19,7 @@ import { AUDIT_ACTIONS, AUDIT_SCOPE_OPTIONS, auditActionLabel, auditActionsForSc
 /** `/api/audit` 返回的一条记录（形状跟着 `@/lib/platform-db` 的 AuditEntry）。 */
 type AuditRow = {
   id: string;
-  actorEmail: string | null;
+  actorName: string | null;
   targetId: string | null;
   action: string;
   details: Record<string, unknown>;
@@ -31,7 +31,7 @@ type AuditPayload = {
   entries: AuditRow[];
   total: number;
   targets: { id: string; name: string; kind: string }[];
-  actors: { id: string; email: string }[];
+  actors: { id: string; name: string }[];
 };
 
 const PAGE_SIZE = 50;
@@ -115,7 +115,7 @@ export function AuditLog({ fail }: { fail: (reason: unknown) => void }) {
             </select>
             <select value={actorId} onChange={(event) => setActorId(event.target.value)} title="按操作人过滤">
               <option value="">全部操作人</option>
-              {(payload?.actors ?? []).map((actor) => <option key={actor.id} value={actor.id}>{actor.email}</option>)}
+              {(payload?.actors ?? []).map((actor) => <option key={actor.id} value={actor.id}>{actor.name}</option>)}
             </select>
             <select value={targetId} onChange={(event) => setTargetId(event.target.value)} title="按本体存储过滤">
               <option value="">全部本体存储</option>
@@ -148,7 +148,7 @@ export function AuditLog({ fail }: { fail: (reason: unknown) => void }) {
                     {auditActionLabel(row.action)}
                     {version ? <code>版本 {version.slice(0, 8)}</code> : null}
                   </span>
-                  <span>{row.actorEmail ?? "—"}</span>
+                  <span>{row.actorName ?? "—"}</span>
                   <span>{storage}</span>
                   <span className="audit-toggle">查看详情<ChevronDown size={13} /></span>
                 </button>

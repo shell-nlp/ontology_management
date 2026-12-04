@@ -60,7 +60,7 @@ export const GET = withPermission("audit.read", async (request: NextRequest) => 
       total: page.total,
       scopes: AUDIT_SCOPE_OPTIONS,
       targets: targets.map((target) => ({ id: target.id, name: target.name, kind: target.kind })),
-      actors: actors.map((actor) => ({ id: actor.id, email: actor.email })),
+      actors: actors.map((actor) => ({ id: actor.id, name: actor.name })),
     });
   } catch (error) {
     return NextResponse.json({ error: apiErrorMessage(error, "无法读取审计记录。") }, { status: apiErrorStatus(error) });

@@ -58,7 +58,7 @@ describe("readStoredTokens", () => {
 });
 
 describe("tokenStatus", () => {
-  const owner = { id: "user-1", email: "a@example.com", roleName: "编辑者", disabled: false };
+  const owner = { id: "user-1", username: "alice", displayName: null, email: "a@example.com", roleName: "编辑者", disabled: false };
 
   it("没绑账号：不可用，并说清下一步", () => {
     const status = tokenStatus({ bound: false, owner: null });
@@ -77,10 +77,10 @@ describe("tokenStatus", () => {
     expect(status.blockedReason).toContain("已被删除");
   });
 
-  it("账号被停用：不可用，原因里带上邮箱", () => {
+  it("账号被停用：不可用，原因里带上账号", () => {
     const status = tokenStatus({ bound: true, owner: { ...owner, disabled: true } });
     expect(status.usable).toBe(false);
-    expect(status.blockedReason).toContain("a@example.com");
+    expect(status.blockedReason).toContain("alice");
   });
 
   it("正常账号：可用，没有原因", () => {

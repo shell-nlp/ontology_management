@@ -13,6 +13,8 @@ import { withPermission } from "@/lib/platform/route-guard";
  * 那条里带着被删账号的邮箱，人删了、名字还追得回来。
  */
 const userPatchInput = z.object({
+  displayName: z.string().trim().max(40).optional(),
+  email: z.union([z.literal(""), z.string().trim().email().max(200)]).optional(),
   roleId: z.string().trim().min(1).max(60).optional(),
   password: z.string().min(1).max(200).optional(),
   disabled: z.boolean().optional(),
@@ -28,6 +30,8 @@ export const PATCH = withPermission("users.manage", async (request: NextRequest,
       actorId: actor.id,
       details: {
         userId: user.id,
+        username: user.username,
+        displayName: user.displayName,
         email: user.email,
         roleId: user.roleId,
         roleName: user.roleName,
@@ -51,6 +55,8 @@ export const DELETE = withPermission("users.manage", async (_request: NextReques
       actorId: actor.id,
       details: {
         userId: user.id,
+        username: user.username,
+        displayName: user.displayName,
         email: user.email,
         roleId: user.roleId,
         roleName: user.roleName,

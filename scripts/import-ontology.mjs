@@ -8,14 +8,14 @@
  *
  * 用法（Windows / Linux / macOS 通用，只要有 Node 18+，不装依赖、不联网到别处）：
  *
- *   node scripts/import-ontology.mjs <文件.json> --email <账号> --password <密码>
+ *   node scripts/import-ontology.mjs <文件.json> --username <账号> --password <密码>
  *   node scripts/import-ontology.mjs <文件.json> --dry-run          # 只算不写：看清文件里到底有什么
  *   node scripts/import-ontology.mjs <文件.json> --storage-target 内置类型图 --name "新名字"
  *   node scripts/import-ontology.mjs <文件.json> --publish          # 导入后顺手发布
  *
  * 常用选项：
  *   --url <地址>            平台地址，默认 http://localhost:3000（也可用环境变量 ONTOLOGY_URL）
- *   --email / --password    登录账号（也可用 ONTOLOGY_EMAIL / ONTOLOGY_PASSWORD）
+ *   --username / --password  登录账号（也可用 ONTOLOGY_USERNAME / ONTOLOGY_PASSWORD）；--email 仍作兼容参数
  *   --token <token>         跳过登录，直接用现成的会话令牌（也可用 ONTOLOGY_TOKEN）
  *   --storage-target <值>   本体存储：id 或名字（省略时若只有一个存储就自动用它）
  *   --name <值>             导入时改名（默认用文件里的名字）
@@ -47,7 +47,8 @@ function printHelp() {
     "",
     "选项：",
     "      --url <地址>          平台地址（默认 http://localhost:3000，或环境变量 ONTOLOGY_URL）",
-    "      --email <邮箱>        登录账号（或 ONTOLOGY_EMAIL）",
+    "      --username <账号>     登录账号（或 ONTOLOGY_USERNAME）",
+    "      --email <邮箱>        老参数，按 @ 前面那段当账号（或 ONTOLOGY_EMAIL）",
     "      --password <密码>     登录密码（或 ONTOLOGY_PASSWORD）",
     "      --token <token>       直接用会话令牌，跳过登录（或 ONTOLOGY_TOKEN）",
     "      --storage-target <值> 本体存储的 id 或名字（省略时若只有一个就自动用它）",
@@ -62,7 +63,7 @@ function printHelp() {
     "",
     "例子：",
     "  node scripts/import-ontology.mjs telecom.json --dry-run",
-    "  node scripts/import-ontology.mjs telecom.json --email admin@example.com --password '******'",
+    "  node scripts/import-ontology.mjs telecom.json --username admin --password '******'",
     "  node scripts/import-ontology.mjs telecom.json --storage-target 内置类型图 --name \"客户账务网络 v6\" --publish",
   ].join("\n"));
 }
@@ -71,6 +72,7 @@ function parseArgs(argv) {
   const options = {
     file: "",
     url: process.env.ONTOLOGY_URL?.trim() || "http://localhost:3000",
+    username: process.env.ONTOLOGY_USERNAME?.trim() || "",
     email: process.env.ONTOLOGY_EMAIL?.trim() || "",
     password: process.env.ONTOLOGY_PASSWORD || "",
     token: process.env.ONTOLOGY_TOKEN?.trim() || "",
@@ -92,6 +94,7 @@ function parseArgs(argv) {
     };
     if (arg === "--help" || arg === "-h") { printHelp(); process.exit(EXIT_OK); }
     else if (arg === "--url") options.url = next();
+    else if (arg === "--username" || arg === "--account") options.username = next();
     else if (arg === "--email") options.email = next();
     else if (arg === "--password") options.password = next();
     else if (arg === "--token") options.token = next();
@@ -111,8 +114,8 @@ function parseArgs(argv) {
   }
   options.url = options.url.replace(/\/+$/, "");
   if (!options.file) throw new UsageError("要传一个文件，例如：node scripts/import-ontology.mjs telecom.json");
-  if (!options.token && !(options.email && options.password)) {
-    throw new UsageError("要能登录：给 --email 和 --password（或 ONTOLOGY_EMAIL / ONTOLOGY_PASSWORD），或者直接给 --token。");
+  if (!options.token && !((options.username || options.email) && options.password)) {
+    throw new UsageError("要能登录：给 --username 和 --password（或 ONTOLOGY_USERNAME / ONTOLOGY_PASSWORD），或者直接给 --token。");
   }
   return options;
 }
@@ -229,15 +232,16 @@ async function main() {
   let token = options.token;
   try {
     if (!token) {
+      const username = options.username || options.email.split("@")[0];
       const login = await requestJson(`${options.url}/api/auth/login`, {
         method: "POST",
-        body: { email: options.email, password: options.password },
+        body: { username, password: options.password },
         timeoutMs: options.timeoutMs,
         what: "登录",
       });
       token = typeof login.payload?.token === "string" ? login.payload.token : "";
       if (!token) throw new Error("登录成功但没有拿到会话令牌。");
-      say(`已登录：${login.payload?.email ?? options.email}`);
+      say(`已登录：${login.payload?.displayName || login.payload?.username || username}`);
     }
 
     /*

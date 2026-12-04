@@ -19,7 +19,8 @@ type JsonColumn = any;
  *
  * 表结构本身**不由 synchronize 生成**：`ontology_concepts` 上有 tsvector / pgvector / GIN
  * 这类 TypeORM 表达不了的列，交给 `synchronize` 会被当成"多余的列"删掉。
- * 建表与改列统一放 `migrations/`，由 `runMigrations()` 执行。
+ * 建表与改列统一放 `migrations/`，由启动流程 `ensurePlatformSchema()` 执行（已执行过的记在
+ * `ontology_platform.schema_migrations`，不再重跑）。
  */
 
 /** 角色 = 一组权限点。内置三档由 `@/lib/platform/permissions` 定义并在启动时同步。 */
@@ -38,7 +39,12 @@ export class RoleEntity {
 @Entity({ schema: "ontology_platform", name: "users" })
 export class PlatformUserEntity {
   @PrimaryColumn("text") id!: string;
-  @Column("text", { unique: true }) email!: string;
+  /** 登录账号：唯一、存小写。 */
+  @Column("text", { unique: true }) username!: string;
+  /** 展示名：可空；为空时界面回退显示 username。 */
+  @Column("text", { name: "display_name", nullable: true }) displayName!: string | null;
+  /** 邮箱：仅作个人信息，可空，不参与登录。 */
+  @Column("text", { unique: true, nullable: true }) email!: string | null;
   @Column("text", { name: "password_hash" }) passwordHash!: string;
   @Column("text", { name: "role_id" }) roleId!: string;
   /** 停用时间；非空即停用（令牌在下一次请求就失效，因为每次都会回库核对）。 */

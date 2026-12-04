@@ -23,7 +23,7 @@ const stageLabels: Record<Stage, string> = { define: "定义", rules: "规则", 
 type DecisionEntry = {
   id: string;
   action: string;
-  actorEmail: string | null;
+  actorName: string | null;
   createdAt: string;
   details: {
     actionName?: string;
@@ -555,7 +555,7 @@ export function ActionStudio({ definition, versionId, targetId, canEdit, canRun,
                             </div>
                             <p className="as-ledger-line">
                               {entry.details?.subject?.display ? `作用于 ${entry.details.subject.label ?? "对象"}「${entry.details.subject.display}」` : "未指定主对象"}
-                              {entry.actorEmail ? ` · ${entry.actorEmail}` : ""}
+                              {entry.actorName ? ` · ${entry.actorName}` : ""}
                             </p>
                             {hits.map((item) => (
                               <div className="as-ledger-hit" key={`${entry.id}-${item.ruleName}`}>

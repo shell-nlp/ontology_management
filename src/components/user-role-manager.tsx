@@ -20,14 +20,19 @@ import "./user-role-manager.css";
 
 type PermissionSpec = { code: string; group: string; label: string; detail: string };
 type RoleRecord = { id: string; name: string; description: string; builtin: boolean; permissions: string[]; userCount: number };
-type UserRecord = { id: string; email: string; roleId: string; roleName: string; disabled: boolean; createdAt: string };
+type UserRecord = { id: string; username: string; displayName: string | null; email: string | null; roleId: string; roleName: string; disabled: boolean; createdAt: string };
 
 type Props = {
   /** 当前登录的人：用来标"我"，以及不让自己误删自己（服务端还会再拦一次）。 */
-  me: { id: string; email: string };
+  me: { id: string };
   notify: (text: string) => void;
   fail: (reason: unknown) => void;
 };
+
+/** 账号称呼：有展示名用展示名，否则用登录账号。 */
+function userLabel(user: Pick<UserRecord, "username" | "displayName">): string {
+  return user.displayName?.trim() || user.username;
+}
 
 /** 角色色点：一眼看出量级，不用逐条读矩阵。 */
 function roleTone(role: RoleRecord | undefined): string {
@@ -152,7 +157,7 @@ export function UserRoleManager({ me, notify, fail }: Props) {
 /* ---------------------------------------------------------------- 用户档 */
 
 function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, notify }: {
-  me: { id: string; email: string };
+  me: { id: string };
   users: UserRecord[];
   roles: RoleRecord[];
   busy: boolean;
@@ -162,13 +167,20 @@ function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, no
   reload: () => Promise<RoleRecord[]>;
   notify: (text: string) => void;
 }) {
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [roleId, setRoleId] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  /** 资料编辑缓冲：key 跟着当前账号变化，换人时自动回落到该账号的现值，不需要 effect。 */
+  const [profileDraft, setProfileDraft] = useState<{ key: string; name: string; email: string }>({ key: "", name: "", email: "" });
 
   const role = roles.find((item) => item.id === selected?.roleId);
   const isMe = selected?.id === me.id;
+  const profileKey = selected ? `${selected.id}\u0000${selected.displayName ?? ""}\u0000${selected.email ?? ""}` : "";
+  const profile = profileDraft.key === profileKey ? profileDraft : { key: profileKey, name: selected?.displayName ?? "", email: selected?.email ?? "" };
+  const profileDirty = Boolean(selected) && (profile.name !== (selected?.displayName ?? "") || profile.email !== (selected?.email ?? ""));
 
   return (
     <div className="rbac-grid">
@@ -189,8 +201,8 @@ function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, no
               >
                 <span className={`rbac-dot ${tone}`} aria-hidden="true" />
                 <span className="rbac-row-main">
-                  <b>{user.email}{user.id === me.id && <em>我</em>}</b>
-                  <small>{user.roleName}{user.disabled && " · 已停用"}</small>
+                  <b>{userLabel(user)}{user.id === me.id && <em>我</em>}</b>
+                  <small>{user.displayName ? `@${user.username} · ` : ""}{user.roleName}{user.disabled && " · 已停用"}</small>
                 </span>
               </button>
             );
@@ -201,8 +213,16 @@ function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, no
         <div className="rbac-create">
           <span className="eyebrow">新建账号</span>
           <label>
+            <span>账号</span>
+            <input value={username} onChange={(event) => setUsername(event.target.value)} placeholder="登录用的账号，例如 zhangsan" disabled={busy} />
+          </label>
+          <label>
+            <span>展示名</span>
+            <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="可选；不填就显示账号" disabled={busy} />
+          </label>
+          <label>
             <span>邮箱</span>
-            <input value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" disabled={busy} />
+            <input value={email} onChange={(event) => setEmail(event.target.value)} placeholder="可选，仅作个人信息" disabled={busy} />
           </label>
           <label>
             <span>初始密码</span>
@@ -215,14 +235,14 @@ function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, no
               {roles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
-          <p className="rbac-hint">平台不校验密码强度，请自己用足够长的密码；建好后把密码直接发给本人（没有"首登强制改密"）。</p>
+          <p className="rbac-hint">账号用于登录；邮箱只是个人信息，不参与登录。平台不校验密码强度，请自己用足够长的密码。</p>
           <button
             type="button"
             className="action primary"
-            disabled={busy || !email.trim() || !password || !roleId}
+            disabled={busy || !username.trim() || !password || !roleId}
             onClick={() => void run(async () => {
-              await api("/api/users", { method: "POST", body: JSON.stringify({ email, password, roleId }) });
-              setEmail(""); setPassword(""); setRoleId("");
+              await api("/api/users", { method: "POST", body: JSON.stringify({ username, displayName, email, password, roleId }) });
+              setUsername(""); setDisplayName(""); setEmail(""); setPassword(""); setRoleId("");
               await reload();
             }, "账号已创建。")}
           >
@@ -236,12 +256,36 @@ function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, no
           <>
             <div className="rbac-pane-head">
               <span className="eyebrow">账号</span>
-              <small>{selected.email}</small>
+              <small>{selected.displayName ? `${selected.displayName} · @${selected.username}` : `@${selected.username}`}</small>
             </div>
             <div className="rbac-detail">
               <div className={`rbac-badge ${roleTone(role)}`}>
                 <ShieldCheck size={15} />
                 <span><b>{selected.roleName}</b><small>{role?.id === "admin" ? "全部权限" : role ? `${role.permissions.length} 个权限点` : ""}</small></span>
+              </div>
+
+              <div className="rbac-field">
+                <span>登录账号</span>
+                <code>{selected.username}</code>
+              </div>
+
+              <div className="rbac-field">
+                <span>展示名 / 邮箱</span>
+                <div className="rbac-inline">
+                  <input value={profile.name} onChange={(event) => setProfileDraft({ ...profile, name: event.target.value })} placeholder="展示名；不填就显示账号" disabled={busy} />
+                  <input value={profile.email} onChange={(event) => setProfileDraft({ ...profile, email: event.target.value })} placeholder="邮箱（可选）" disabled={busy} />
+                  <button
+                    type="button"
+                    className="action compact"
+                    disabled={busy || !profileDirty}
+                    onClick={() => void run(async () => {
+                      await api(`/api/users/${selected.id}`, { method: "PATCH", body: JSON.stringify({ displayName: profile.name, email: profile.email }) });
+                      await reload();
+                    }, "账号资料已保存。")}
+                  >
+                    <Check size={13} />保存资料
+                  </button>
+                </div>
               </div>
 
               <label className="rbac-field">
@@ -252,7 +296,7 @@ function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, no
                   onChange={(event) => void run(async () => {
                     await api(`/api/users/${selected.id}`, { method: "PATCH", body: JSON.stringify({ roleId: event.target.value }) });
                     await reload();
-                  }, `已把 ${selected.email} 换成新角色。`)}
+                  }, `已把 ${userLabel(selected)} 换成新角色。`)}
                 >
                   {roles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                 </select>
@@ -269,7 +313,7 @@ function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, no
                     onClick={() => void run(async () => {
                       await api(`/api/users/${selected.id}`, { method: "PATCH", body: JSON.stringify({ password: newPassword }) });
                       setNewPassword("");
-                    }, `已重置 ${selected.email} 的密码。`)}
+                    }, `已重置 ${userLabel(selected)} 的密码。`)}
                   >
                     <KeyRound size={13} />重置
                   </button>
@@ -284,7 +328,7 @@ function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, no
                   onClick={() => void run(async () => {
                     await api(`/api/users/${selected.id}`, { method: "PATCH", body: JSON.stringify({ disabled: !selected.disabled }) });
                     await reload();
-                  }, selected.disabled ? `已启用 ${selected.email}。` : `已停用 ${selected.email}，他的令牌下一次请求就失效。`)}
+                  }, selected.disabled ? `已启用 ${userLabel(selected)}。` : `已停用 ${userLabel(selected)}，他的令牌下一次请求就失效。`)}
                 >
                   <Power size={13} />{selected.disabled ? "启用" : "停用"}
                 </button>
@@ -293,12 +337,12 @@ function UsersPane({ me, users, roles, busy, selected, onSelect, run, reload, no
                   className="action compact danger"
                   disabled={busy}
                   onClick={() => {
-                    if (!window.confirm(`删除账号「${selected.email}」？他历史上的审计记录会保留，只是操作人变空，无法恢复。`)) return;
+                    if (!window.confirm(`删除账号「${userLabel(selected)}」？他历史上的审计记录会保留，只是操作人变空，无法恢复。`)) return;
                     void run(async () => {
                       await api(`/api/users/${selected.id}`, { method: "DELETE" });
                       onSelect("");
                       await reload();
-                    }, `账号 ${selected.email} 已删除。`);
+                    }, `账号 ${userLabel(selected)} 已删除。`);
                   }}
                 >
                   <Trash2 size={13} />删除

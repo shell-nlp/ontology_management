@@ -2,7 +2,7 @@ import type { Permission } from "@/lib/platform/permissions";
 import type { GraphTargetKind } from "@/lib/infrastructure/graph/types";
 import type { Definition } from "@/lib/ontology/draft";
 
-export type User = { id: string; email: string; roleId: string; roleName: string; permissions: Permission[] };
+export type User = { id: string; username: string; displayName: string | null; email: string | null; roleId: string; roleName: string; permissions: Permission[] };
 
 /** `/api/links` 返回的一条边（对象服务那边叫 ObjectLinkRecord）。 */
 

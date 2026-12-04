@@ -7,16 +7,16 @@ function localCredentials() {
     const separator = line.indexOf("=");
     if (separator > 0 && !line.trimStart().startsWith("#")) values.set(line.slice(0, separator).trim(), line.slice(separator + 1).trim());
   }
-  return { email: values.get("BOOTSTRAP_ADMIN_EMAIL") ?? "", password: values.get("BOOTSTRAP_ADMIN_PASSWORD") ?? "" };
+  return { username: values.get("BOOTSTRAP_ADMIN_USERNAME") ?? "", password: values.get("BOOTSTRAP_ADMIN_PASSWORD") ?? "" };
 }
 
 const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:3011";
 
 async function login(page: Page) {
   const credentials = localCredentials();
-  test.skip(!credentials.email || !credentials.password, "本地环境未配置测试管理员。");
+  test.skip(!credentials.username || !credentials.password, "本地环境未配置测试管理员。");
   await page.goto(baseUrl);
-  await page.getByLabel("邮箱").fill(credentials.email);
+  await page.getByLabel("账号").fill(credentials.username);
   await page.getByLabel("密码").fill(credentials.password);
   await page.getByRole("button", { name: "登录" }).click();
   await expect(page.locator(".functional-content")).toBeVisible();

@@ -59,7 +59,7 @@ export const POST = withPermission("mcp.token.manage", async (request: Request, 
         name: entry.name,
         hint: entry.hint,
         ownerUserId: entry.ownerUserId,
-        ownerEmail: entry.ownerEmail,
+        ownerName: entry.ownerName,
         note: "在「MCP 调试 → MCP 接入」生成访问令牌（代表上面这个账号）。",
       },
     });

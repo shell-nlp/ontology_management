@@ -1,6 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { headers } from "next/headers";
-import { findSessionUser, findUserByEmail as findUserRow, type PlatformUser, type PlatformUserView } from "@/lib/platform/platform-db";
+import { findSessionUser, findUserByUsername as findUserRow, type PlatformUser, type PlatformUserView } from "@/lib/platform/platform-db";
 import { can, type Permission } from "@/lib/platform/permissions";
 // 这句话的**唯一定义处**在 public-routes（Edge 中间件也要用，不能反过来 import 这个文件）。
 import { AUTH_EXPIRED_MESSAGE } from "@/lib/platform/public-routes";
@@ -58,8 +58,8 @@ function secret() {
   return new TextEncoder().encode(value);
 }
 
-export async function createSession(user: Pick<PlatformUser, "id" | "email" | "roleId">) {
-  return new SignJWT({ email: user.email, roleId: user.roleId })
+export async function createSession(user: Pick<PlatformUser, "id" | "username" | "roleId">) {
+  return new SignJWT({ username: user.username, roleId: user.roleId })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(user.id)
     // 受众标记：MCP 端点同时收"平台 JWT"和"MCP 访问令牌"，靠它把两者区分开（见 mcp-endpoint 的 authorization）。
@@ -93,8 +93,8 @@ export const MCP_ACCESS_TTL_SECONDS = 60 * 60;
  * 它和会话令牌共用 `AUTH_SECRET` 与 HS256，只是 `aud` 不同、带上 `client_id` ——
  * 少一层密钥管理，同时"谁来验"仍然说得清：MCP 端点只认这个 `aud`。
  */
-export async function createAccessToken(input: { userId: string; email: string; clientId: string }) {
-  return new SignJWT({ email: input.email, client_id: input.clientId })
+export async function createAccessToken(input: { userId: string; username: string; clientId: string }) {
+  return new SignJWT({ username: input.username, client_id: input.clientId })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(input.userId)
     .setAudience(MCP_ACCESS_AUDIENCE)
@@ -134,10 +134,10 @@ export async function userFromToken(token: string): Promise<PlatformUserView | n
   } catch {
     return null;
   }
-  if (!payload.sub || typeof payload.email !== "string") return null;
+  if (!payload.sub || typeof payload.username !== "string") return null;
   // 回库这一步拿到的是**当前**的角色与权限：停用、删号、改角色都在这里立刻生效。
   const user = await findSessionUser(payload.sub);
-  if (!user || user.email !== payload.email) return null;
+  if (!user || user.username !== payload.username) return null;
   return user;
 }
 
@@ -166,6 +166,6 @@ export async function requirePermission(code: Permission): Promise<PlatformUserV
   return user;
 }
 
-export async function findUserByEmail(email: string) {
-  return findUserRow(email);
+export async function findUserByUsername(username: string) {
+  return findUserRow(username);
 }

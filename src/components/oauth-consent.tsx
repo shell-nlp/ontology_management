@@ -20,7 +20,7 @@ import "./oauth-consent.css";
 type Preview = {
   client: { id: string; name: string; source: string; redirectUri: string };
   scope: string;
-  user: { email: string; roleName: string } | null;
+  user: { name: string; roleName: string } | null;
 };
 
 type FailurePayload = { error_description?: string; redirect?: string | null };
@@ -130,7 +130,7 @@ export function OAuthConsent() {
 
         <dl className="consent-facts">
           <div><dt>客户端</dt><dd>{preview.client.name}</dd></div>
-          <div><dt>用哪个账号授权</dt><dd>{preview.user.email}（{preview.user.roleName}）</dd></div>
+          <div><dt>用哪个账号授权</dt><dd>{preview.user.name}（{preview.user.roleName}）</dd></div>
           <div><dt>它能做什么</dt><dd>查询本体的对象类型、关系与数据（<strong>只读</strong>，改不了任何东西）</dd></div>
           <div><dt>授权给谁</dt><dd>{preview.client.redirectUri}</dd></div>
         </dl>

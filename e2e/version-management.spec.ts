@@ -7,16 +7,16 @@ function localCredentials() {
     const separator = line.indexOf("=");
     if (separator > 0 && !line.trimStart().startsWith("#")) values.set(line.slice(0, separator).trim(), line.slice(separator + 1).trim());
   }
-  return { email: values.get("BOOTSTRAP_ADMIN_EMAIL") ?? "", password: values.get("BOOTSTRAP_ADMIN_PASSWORD") ?? "" };
+  return { username: values.get("BOOTSTRAP_ADMIN_USERNAME") ?? "", password: values.get("BOOTSTRAP_ADMIN_PASSWORD") ?? "" };
 }
 
 for (const viewport of [{ name: "desktop", width: 1440, height: 900 }, { name: "mobile", width: 390, height: 844 }]) {
   test(`版本工作区在${viewport.name}视口可用`, async ({ page }) => {
     const credentials = localCredentials();
-    test.skip(!credentials.email || !credentials.password, "本地环境未配置测试管理员。");
+    test.skip(!credentials.username || !credentials.password, "本地环境未配置测试管理员。");
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("http://localhost:3011");
-    await page.getByLabel("邮箱").fill(credentials.email);
+    await page.getByLabel("账号").fill(credentials.username);
     await page.getByLabel("密码").fill(credentials.password);
     await page.getByRole("button", { name: "登录" }).click();
     await expect(page.locator(".version-bar")).toBeVisible();

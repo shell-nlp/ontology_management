@@ -55,7 +55,12 @@ export type StoredToken = {
 };
 
 /** 令牌的归属账号：只留"是谁、还在不在"，不含密码与权限点。 */
-export type TokenOwner = { id: string; email: string; roleName: string; disabled: boolean };
+export type TokenOwner = { id: string; username: string; displayName: string | null; email: string | null; roleName: string; disabled: boolean };
+
+/** 归属账号在界面上的称呼：展示名优先，否则登录账号。 */
+export function tokenOwnerLabel(owner: Pick<TokenOwner, "username" | "displayName">): string {
+  return owner.displayName?.trim() || owner.username;
+}
 
 /** 给界面看的一条：**没有明文**，要明文单独走 `revealMcpToken`。 */
 export type McpTokenEntry = {
@@ -70,8 +75,8 @@ export type McpTokenEntry = {
   createdBy: string | null;
   /** 这条令牌代表哪个账号（平台那条由生成时选定）。 */
   ownerUserId: string | null;
-  /** 归属账号的邮箱；没绑或账号已删就是 null。 */
-  ownerEmail: string | null;
+  /** 归属账号的称呼；没绑或账号已删就是 null。 */
+  ownerName: string | null;
   /** 归属账号的角色名（回显用）。 */
   ownerRoleName: string | null;
   /** 归属账号被停用了（令牌随之失效）。 */
@@ -156,8 +161,8 @@ async function saveStoredTokens(tokens: StoredToken[], actorId?: string): Promis
   await writePlatformSetting<{ tokens: StoredToken[] }>(MCP_TOKEN_SETTING_KEY, { tokens }, actorId);
 }
 
-/** 环境变量那条令牌代表谁：`MCP_API_TOKEN_USER=<邮箱>`。没配 / 配的邮箱对不上账号，它就用不了。 */
-function envOwnerEmail(): string {
+/** 环境变量那条令牌代表谁：`MCP_API_TOKEN_USER=<账号>`（也接受邮箱，便于老配置继续用）。没配 / 对不上账号，它就用不了。 */
+function envOwnerKey(): string {
   return process.env.MCP_API_TOKEN_USER?.trim().toLowerCase() ?? "";
 }
 
@@ -176,7 +181,7 @@ export function tokenStatus(input: { bound: boolean; owner: TokenOwner | null; u
     return { usable: false, blockedReason: "这条令牌代表的账号已被删除：重新生成一条，或改绑到其它账号。" };
   }
   if (input.owner.disabled) {
-    return { usable: false, blockedReason: `这条令牌代表的账号 ${input.owner.email} 已被停用：启用该账号，或换一条绑了有效账号的令牌。` };
+    return { usable: false, blockedReason: `这条令牌代表的账号 ${tokenOwnerLabel(input.owner)} 已被停用：启用该账号，或换一条绑了有效账号的令牌。` };
   }
   return { usable: true, blockedReason: null };
 }
@@ -192,11 +197,13 @@ export async function listMcpTokens(): Promise<McpTokenList> {
   const stored = await loadStoredTokens();
   // 账号整表读一次（账号很少），别一条令牌查一次库。
   const owners = new Map<string, TokenOwner>();
+  const ownersByUsername = new Map<string, TokenOwner>();
   const ownersByEmail = new Map<string, TokenOwner>();
   try {
     for (const identity of await listUserIdentities()) {
       owners.set(identity.id, identity);
-      ownersByEmail.set(identity.email.toLowerCase(), identity);
+      ownersByUsername.set(identity.username.toLowerCase(), identity);
+      if (identity.email) ownersByEmail.set(identity.email.toLowerCase(), identity);
     }
   } catch {
     // 读不到账号不抛：清单还要能打开，归属一律按"查不到"处理。
@@ -228,7 +235,7 @@ export async function listMcpTokens(): Promise<McpTokenList> {
       createdAt: token.createdAt,
       createdBy: token.createdBy,
       ownerUserId: token.ownerUserId,
-      ownerEmail: owner?.email ?? null,
+      ownerName: owner ? tokenOwnerLabel(owner) : null,
       ownerRoleName: owner?.roleName ?? null,
       ownerDisabled: owner?.disabled ?? false,
       usable: status.usable,
@@ -237,15 +244,15 @@ export async function listMcpTokens(): Promise<McpTokenList> {
   }
   const env = envToken();
   if (env) {
-    const email = envOwnerEmail();
-    const owner = email ? ownersByEmail.get(email) ?? null : null;
-    const status = email
+    const key = envOwnerKey();
+    const owner = key ? ownersByUsername.get(key) ?? ownersByEmail.get(key) ?? null : null;
+    const status = key
       ? tokenStatus({ bound: true, owner })
       : tokenStatus({
           bound: false,
           owner: null,
           unboundReason:
-            "这条 .env.local 的令牌还没指定代表哪个账号：加一行 MCP_API_TOKEN_USER=<账号邮箱> 才能用（平台里生成的令牌不受影响）。",
+            "这条 .env.local 的令牌还没指定代表哪个账号：加一行 MCP_API_TOKEN_USER=<账号> 才能用（平台里生成的令牌不受影响）。",
         });
     if (!status.usable) unusable += 1;
     entries.push({
@@ -257,7 +264,7 @@ export async function listMcpTokens(): Promise<McpTokenList> {
       createdAt: null,
       createdBy: null,
       ownerUserId: owner?.id ?? null,
-      ownerEmail: owner?.email ?? (email || null),
+      ownerName: owner ? tokenOwnerLabel(owner) : (key || null),
       ownerRoleName: owner?.roleName ?? null,
       ownerDisabled: owner?.disabled ?? false,
       usable: status.usable,
@@ -299,7 +306,7 @@ function entryOf(record: StoredToken, owner: TokenOwner, hint: string): McpToken
     createdAt: record.createdAt,
     createdBy: record.createdBy,
     ownerUserId: owner.id,
-    ownerEmail: owner.email,
+    ownerName: tokenOwnerLabel(owner),
     ownerRoleName: owner.roleName,
     ownerDisabled: owner.disabled,
     usable: status.usable,
@@ -313,7 +320,7 @@ async function resolveOwner(ownerUserId: unknown): Promise<TokenOwner> {
   if (!id) throw new Error("生成令牌要指定它代表哪个账号（一般就是你自己）。");
   const owner = (await listUserIdentities()).find((item) => item.id === id) ?? null;
   if (!owner) throw new Error("要绑定的账号不存在，换一个再生成。");
-  if (owner.disabled) throw new Error(`账号 ${owner.email} 已停用，不能作为令牌的归属。`);
+  if (owner.disabled) throw new Error(`账号 ${tokenOwnerLabel(owner)} 已停用，不能作为令牌的归属。`);
   return owner;
 }
 
@@ -401,7 +408,7 @@ async function callerFor(
 ): Promise<McpTokenResolution> {
   if (!input.ownerUserId) {
     const unbound = input.tokenId === "env"
-      ? "这条 .env.local 的令牌还没指定代表哪个账号：加一行 MCP_API_TOKEN_USER=<账号邮箱> 才能用。"
+      ? "这条 .env.local 的令牌还没指定代表哪个账号：加一行 MCP_API_TOKEN_USER=<账号> 才能用。"
       : `令牌「${input.tokenName}」没有绑定账号，不能再用：到「MCP 调试 → MCP 接入」重新生成一条。`;
     return { ok: false, configured, reason: unbound };
   }
@@ -417,14 +424,14 @@ async function callerFor(
 }
 
 /**
- * 环境变量那条令牌代表谁：`MCP_API_TOKEN_USER=<邮箱>`。
- * 返回 null = 没配 / 配的邮箱没有对应的**启用**账号 —— 调用方一律当"这条令牌不可用"。
+ * 环境变量那条令牌代表谁：`MCP_API_TOKEN_USER=<账号>`（也接受邮箱）。
+ * 返回 null = 没配 / 配的账号没有对应的**启用**账号 —— 调用方一律当"这条令牌不可用"。
  */
 async function envOwnerId(): Promise<string | null> {
-  const email = envOwnerEmail();
-  if (!email) return null;
+  const key = envOwnerKey();
+  if (!key) return null;
   try {
-    const identity = (await listUserIdentities()).find((item) => item.email.toLowerCase() === email);
+    const identity = (await listUserIdentities()).find((item) => item.username.toLowerCase() === key || item.email?.toLowerCase() === key);
     return identity && !identity.disabled ? identity.id : null;
   } catch {
     return null;

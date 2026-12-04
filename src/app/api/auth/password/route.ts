@@ -19,7 +19,7 @@ export const POST = withUser(async (request: NextRequest, _context, actor) => {
   try {
     const input = passwordChangeInput.parse(await request.json());
     await changeOwnPassword(actor.id, input.currentPassword, input.newPassword);
-    await writeAuditEntry({ action: "PASSWORD_CHANGED", actorId: actor.id, details: { userId: actor.id, email: actor.email } });
+    await writeAuditEntry({ action: "PASSWORD_CHANGED", actorId: actor.id, details: { userId: actor.id, username: actor.username, displayName: actor.displayName } });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json({ error: apiErrorMessage(error, "改密码失败。") }, { status: apiErrorStatus(error) });

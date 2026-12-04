@@ -11,8 +11,8 @@ import { describe, expect, it } from "vitest";
  */
 const root = process.cwd();
 const script = () => path.join(root, "scripts", "import-ontology.mjs");
-/** 清掉账号环境变量：本地开发机上真配了 ONTOLOGY_EMAIL 时，用例不能因此变成"要联网"。 */
-const cleanEnv = { ...process.env, ONTOLOGY_EMAIL: "", ONTOLOGY_PASSWORD: "", ONTOLOGY_TOKEN: "" };
+/** 清掉账号环境变量：本地开发机上真配了 ONTOLOGY_USERNAME 时，用例不能因此变成"要联网"。 */
+const cleanEnv = { ...process.env, ONTOLOGY_USERNAME: "", ONTOLOGY_EMAIL: "", ONTOLOGY_PASSWORD: "", ONTOLOGY_TOKEN: "" };
 
 describe("scripts/import-ontology.mjs", () => {
   it("--help：打用法、退出码 0", () => {

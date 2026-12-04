@@ -30,7 +30,7 @@ export type McpTokenEntry = {
   createdBy: string | null;
   /** 这条令牌代表哪个账号（生成时选定）—— 它的权限就是这条令牌的权限上限。 */
   ownerUserId: string | null;
-  ownerEmail: string | null;
+  ownerName: string | null;
   ownerRoleName: string | null;
   ownerDisabled: boolean;
   /** 现在能不能用它调 MCP；false 时 `blockedReason` 就是原因与下一步。 */
@@ -39,13 +39,13 @@ export type McpTokenEntry = {
 };
 
 /** 候选账号（`GET /api/mcp/token/owners`）：只回答"谁是谁"，不带权限点。 */
-export type McpOwnerOption = { id: string; email: string; roleName: string; disabled: boolean };
+export type McpOwnerOption = { id: string; name: string; roleName: string; disabled: boolean };
 
 /** 每行那句"代表谁"。没绑账号时明说 —— 这是令牌突然连不上的头号原因。 */
 export function tokenOwnerLine(entry: McpTokenEntry) {
-  if (!entry.ownerEmail) return "未绑定账号 · 这条令牌用不了";
+  if (!entry.ownerName) return "未绑定账号 · 这条令牌用不了";
   const role = entry.ownerRoleName ? ` · ${entry.ownerRoleName}` : "";
-  return `代表 ${entry.ownerEmail}${role}`;
+  return `代表 ${entry.ownerName}${role}`;
 }
 
 /** `/api/mcp/token` 的响应。 */
@@ -130,14 +130,14 @@ export function McpTokenDialog({ canManage, initialTokens, initialWarning = null
   const create = async () => {
     setBusy(true);
     try {
-      const saved = await api<TokenListResponse & { created: { id: string; name: string; token: string; ownerEmail?: string | null } }>("/api/mcp/token", {
+      const saved = await api<TokenListResponse & { created: { id: string; name: string; token: string; ownerName?: string | null } }>("/api/mcp/token", {
         method: "POST",
         body: JSON.stringify({ name, ownerUserId }),
       });
       const next = { id: saved.created.id, token: saved.created.token };
       apply(saved, next);
       setName("");
-      notify(`已生成令牌「${saved.created.name}」（代表 ${saved.created.ownerEmail ?? "所选账号"}）：点「复制」拿走它，接进客户端就能用。`);
+      notify(`已生成令牌「${saved.created.name}」（代表 ${saved.created.ownerName ?? "所选账号"}）：点「复制」拿走它，接进客户端就能用。`);
       nameRef.current?.focus();
     } catch (reason) {
       fail(reason);
@@ -285,7 +285,7 @@ export function McpTokenDialog({ canManage, initialTokens, initialWarning = null
               >
                 {owners.map((item) => (
                   <option key={item.id} value={item.id} disabled={item.disabled}>
-                    {item.email}（{item.roleName || "无角色"}）{item.disabled ? " · 已停用" : ""}
+                    {item.name}（{item.roleName || "无角色"}）{item.disabled ? " · 已停用" : ""}
                   </option>
                 ))}
                 {!owners.length && <option value="">（读不到账号清单）</option>}

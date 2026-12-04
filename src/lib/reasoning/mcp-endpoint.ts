@@ -106,7 +106,7 @@ async function handleMessage(
       return rpcError(
         id,
         -32003,
-        `当前账号（${options.caller.user.email}）没有「用智能问答与 MCP」权限，MCP 工具一律拒绝。请管理员在「平台设置 → 用户与角色」里给这个角色加上该权限。`,
+        `当前账号（${options.caller.user.displayName?.trim() || options.caller.user.username}）没有「用智能问答与 MCP」权限，MCP 工具一律拒绝。请管理员在「平台设置 → 用户与角色」里给这个角色加上该权限。`,
       );
     }
     const args = applyPinnedOntology(raw, options.pinned?.id ?? null);

@@ -1052,8 +1052,9 @@
 迁移 0004 第一版把"按老 `role` 列回填 `role_id`"的 UPDATE 写在无条件路径上。第一次跑没问题，
 **第二次启动就炸**：`role` 列已经删了，那句 UPDATE 直接 `column "role" does not exist`，
 而这抛在建库阶段 —— 表现是整个平台 500、**连登录都进不去**（2026-10-09 用户报「登不上了」）。
-规矩：`PLATFORM_MIGRATIONS` 每支**每次启动都会跑**，数据回填、删列这类操作必须挂在
-"那一列还在不在"的检查上（`hasColumn`）。
+规矩：迁移执行顺序仍按 `PLATFORM_MIGRATIONS` 数组，执行过的会记进 `ontology_platform.schema_migrations`、
+之后不再重跑；但**迁移本身仍要幂等** —— 记账与执行不在同一事务里，且老库首次接入版本表时会全量重跑一遍。
+数据回填、删列这类操作必须挂在"那一列还在不在"的检查上（`hasColumn`）。
 ## 「还没读到」不等于「是空的」（2026-10-09）
 
 2026-10-09 用户报「点进『对象』立马弹出一个红色的东西然后很快消失」。不是请求失败，
@@ -1345,7 +1346,7 @@ UI 用 **Swagger UI**（就是 FastAPI 默认那套，自托管静态资源，�
 - **平台业务层禁止直接执行原生 SQL**：`src/lib/platform/**` 只能使用 TypeORM Repository / QueryBuilder，不得调用 `runner.query()` / `manager.query()` / `connection.query()`。`tests/lib/architecture.test.ts` 会扫描拦截。
 - PostgreSQL 扩展、生成列、GIN/trigram/HNSW 索引等 ORM 无法表达的能力放在 `infrastructure/persistence/postgres/`（例如 `concept-search-index.ts`）；平台业务只调用“确保索引已准备”这类技术入口。
 
-- 实体在 `src/lib/infrastructure/persistence/postgres/entities.ts`，表结构在 `src/lib/infrastructure/persistence/postgres/migrations/`（**幂等**，按数组顺序执行；
+- 实体在 `src/lib/infrastructure/persistence/postgres/entities.ts`，表结构在 `src/lib/infrastructure/persistence/postgres/migrations/`（**幂等**，按数组顺序执行，执行过的记在 `ontology_platform.schema_migrations`；
   加表 / 加列就追加一支迁移类，不要在业务代码里写 DDL）。
 - 读写用 `platformRepo(Entity)`（事务内用 `repoIn(manager, Entity)`）；事务用
   `withPlatformTransaction(manager => …)`。`src/lib/platform/platform-db.ts` 只留业务口径与领域类型转换。

@@ -15,9 +15,14 @@ import { OdsTables0014 } from "./0014-ods";
 import { OdsReconcile0015 } from "./0015-ods-reconcile";
 import { InstanceHistory0016 } from "./0016-instance-history";
 import { DropLegacyObjectMaterialization0017 } from "./0017-drop-legacy-object-materialization";
+import { UserAccountAndDisplayName0018 } from "./0018-user-account-and-display-name";
 
 /**
- * 平台库迁移清单：**按数组顺序执行，每支都必须幂等**。
+ * 平台库迁移清单：**按数组顺序执行**，执行过的写进 `ontology_platform.schema_migrations`，
+ * 之后启动不再重跑。
+ *
+ * 迁移仍必须**幂等**：记账与执行不在同一个事务里，进程在中途退出会重跑同一支；
+ * 老库首次升级到"版本表"时也会把清单全量重跑一遍。
  * 新增结构改动 = 追加一支迁移类，不要在业务代码里写 DDL。
  */
 export const PLATFORM_MIGRATIONS = [
@@ -38,4 +43,5 @@ export const PLATFORM_MIGRATIONS = [
   new OdsReconcile0015(),
   new InstanceHistory0016(),
   new DropLegacyObjectMaterialization0017(),
+  new UserAccountAndDisplayName0018(),
 ];

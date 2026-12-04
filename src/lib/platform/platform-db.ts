@@ -23,7 +23,12 @@ import { RoleEntity } from "@/lib/infrastructure/persistence/postgres/entities";
  */
 export type PlatformUser = {
   id: string;
-  email: string;
+  /** 登录账号。 */
+  username: string;
+  /** 展示名；为空时界面回退显示账号。 */
+  displayName: string | null;
+  /** 邮箱：个人信息，可空。 */
+  email: string | null;
   roleId: string;
   roleName: string;
   permissions: Permission[];
@@ -64,17 +69,28 @@ export async function findSessionUser(id: string): Promise<PlatformUserView | nu
   if (user.disabledAt) return null;
   const role = await roleSnapshot(user.roleId);
   if (!role) return null;
-  return { id: user.id, email: user.email, roleId: role.id, roleName: role.name, permissions: role.permissions, disabled: false };
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    email: user.email,
+    roleId: role.id,
+    roleName: role.name,
+    permissions: role.permissions,
+    disabled: false,
+  };
 }
 
-/** 按邮箱取账号（含密码哈希）：登录用。 */
-export async function findUserByEmail(email: string): Promise<PlatformUser | null> {
+/** 按账号取账号（含密码哈希）：登录用。账号大小写不敏感。 */
+export async function findUserByUsername(username: string): Promise<PlatformUser | null> {
   const repo = await platformRepo(PlatformUserEntity);
-  const user = await repo.findOne({ where: { email: email.trim().toLowerCase() } });
+  const user = await repo.findOne({ where: { username: username.trim().toLowerCase() } });
   if (!user) return null;
   const role = await roleSnapshot(user.roleId);
   return {
     id: user.id,
+    username: user.username,
+    displayName: user.displayName,
     email: user.email,
     roleId: user.roleId,
     roleName: role?.name ?? "",
@@ -91,12 +107,14 @@ export async function countUsers(): Promise<number> {
 }
 
 /** 建用户（引导流程与用户管理都用它）。默认给 `admin` 角色 —— 只有平台首次装配会走默认值。 */
-export async function insertUser(input: { id?: string; email: string; passwordHash: string; roleId?: string }) {
+export async function insertUser(input: { id?: string; username: string; displayName?: string | null; email?: string | null; passwordHash: string; roleId?: string }) {
   const repo = await platformRepo(PlatformUserEntity);
   const id = input.id ?? randomUUID();
   await repo.insert({
     id,
-    email: input.email.trim().toLowerCase(),
+    username: input.username.trim().toLowerCase(),
+    displayName: input.displayName?.trim() || null,
+    email: input.email?.trim().toLowerCase() || null,
     passwordHash: input.passwordHash,
     roleId: input.roleId ?? "admin",
     disabledAt: null,
@@ -128,7 +146,8 @@ export async function writeAuditEntry(input: {
 export type AuditEntry = {
   id: string;
   actorId: string | null;
-  actorEmail: string | null;
+  /** 操作人称呼：展示名优先，否则登录账号。 */
+  actorName: string | null;
   targetId: string | null;
   action: string;
   details: Record<string, unknown>;
@@ -165,7 +184,7 @@ export async function listAuditEntries(input: { targetId: string; actions?: stri
     createdAt: Date | string;
   }>();
   /*
-   * 操作人邮箱**单独查一次**，不联表。
+   * 操作人称呼**单独查一次**，不联表。
    *
    * `leftJoin(PlatformUserEntity, "u", …)` 在 TypeORM 1.x 上会走到"把目标类当关系实例化"那条路，
    * 实测直接报 `Class constructor PlatformUserEntity cannot be invoked without 'new'`（审计与决策
@@ -174,11 +193,11 @@ export async function listAuditEntries(input: { targetId: string; actions?: stri
    */
   const actorIds = [...new Set(rows.map((row) => row.actorId).filter((id): id is string => Boolean(id)))];
   const actors = actorIds.length ? await (await platformRepo(PlatformUserEntity)).find({ where: { id: In(actorIds) } }) : [];
-  const emailOf = new Map(actors.map((actor) => [actor.id, actor.email]));
+  const nameOf = new Map(actors.map((actor) => [actor.id, actor.displayName?.trim() || actor.username]));
   return rows.map((row) => ({
     id: row.id,
     actorId: row.actorId,
-    actorEmail: row.actorId ? emailOf.get(row.actorId) ?? null : null,
+    actorName: row.actorId ? nameOf.get(row.actorId) ?? null : null,
     targetId: row.targetId,
     action: row.action,
     details: row.details ?? {},
@@ -215,15 +234,15 @@ export async function listPlatformAudit(input: {
 
   const repo = await platformRepo(AuditEntryEntity);
   const [rows, total] = await repo.findAndCount({ where, order: { createdAt: "DESC" }, take: limit, skip: offset });
-  // 操作人邮箱与 listAuditEntries 一样**单独查一次**，不联表（TypeORM 1.x 联表会炸，见那边的注释）。
+  // 操作人称呼与 listAuditEntries 一样**单独查一次**，不联表（TypeORM 1.x 联表会炸，见那边的注释）。
   const actorIds = [...new Set(rows.map((row) => row.actorId).filter((id): id is string => Boolean(id)))];
   const actors = actorIds.length ? await repoIn(repo.manager, PlatformUserEntity).find({ where: { id: In(actorIds) } }) : [];
-  const emailOf = new Map(actors.map((actor) => [actor.id, actor.email]));
+  const nameOf = new Map(actors.map((actor) => [actor.id, actor.displayName?.trim() || actor.username]));
   return {
     entries: rows.map((row) => ({
       id: row.id,
       actorId: row.actorId,
-      actorEmail: row.actorId ? emailOf.get(row.actorId) ?? null : null,
+      actorName: row.actorId ? nameOf.get(row.actorId) ?? null : null,
       targetId: row.targetId,
       action: row.action,
       details: (row.details as Record<string, unknown> | null) ?? {},
@@ -235,25 +254,31 @@ export async function listPlatformAudit(input: {
 
 
 /** 平台用户清单：审计页的"操作人"筛选用它（用户数量很小，整表取回即可）。 */
-export async function listPlatformUsers(): Promise<{ id: string; email: string; roleId: string; roleName: string }[]> {
+export async function listPlatformUsers(): Promise<{ id: string; name: string }[]> {
   const repo = await platformRepo(PlatformUserEntity);
-  const roles = new Map((await (await platformRepo(RoleEntity)).find()).map((role) => [role.id, role.name]));
-  const rows = await repo.find({ order: { email: "ASC" } });
-  return rows.map((row) => ({ id: row.id, email: row.email, roleId: row.roleId, roleName: roles.get(row.roleId) ?? "" }));
+  const rows = await repo.find({ order: { username: "ASC" } });
+  return rows.map((row) => ({ id: row.id, name: row.displayName?.trim() || row.username }));
 }
 
 /**
  * 账号身份清单：只回答"这个账号是谁、还在不在"（不含密码，也不带权限点）。
  *
- * 用途是 MCP 访问令牌的归属回显与校验 —— 令牌上的 `ownerUserId` 要显示成邮箱，
+ * 用途是 MCP 访问令牌的归属回显与校验 —— 令牌上的 `ownerUserId` 要显示成账号称呼，
  * 并且账号被停用 / 删除之后，它名下的令牌要立刻变成"不能用"。
  * 口径与 `findSessionUser` 一致（停用即视为不可用），只是这里一次取全部账号，避免一条令牌查一次库。
  */
-export async function listUserIdentities(): Promise<{ id: string; email: string; roleName: string; disabled: boolean }[]> {
+export async function listUserIdentities(): Promise<{ id: string; username: string; displayName: string | null; email: string | null; roleName: string; disabled: boolean }[]> {
   const repo = await platformRepo(PlatformUserEntity);
   const roles = new Map((await (await platformRepo(RoleEntity)).find()).map((role) => [role.id, role.name]));
-  const rows = await repo.find({ order: { email: "ASC" } });
-  return rows.map((row) => ({ id: row.id, email: row.email, roleName: roles.get(row.roleId) ?? "", disabled: Boolean(row.disabledAt) }));
+  const rows = await repo.find({ order: { username: "ASC" } });
+  return rows.map((row) => ({
+    id: row.id,
+    username: row.username,
+    displayName: row.displayName,
+    email: row.email,
+    roleName: roles.get(row.roleId) ?? "",
+    disabled: Boolean(row.disabledAt),
+  }));
 }
 
 /**

@@ -137,7 +137,7 @@ export type TokenResponse = {
   scope: string;
 };
 
-async function issueTokens(input: { clientId: string; userId: string; email: string; scope: string }): Promise<TokenResponse> {
+async function issueTokens(input: { clientId: string; userId: string; username: string; scope: string }): Promise<TokenResponse> {
   const accessToken = await createAccessToken(input);
   const refreshToken = await createRefreshToken(input);
   await touchClient(input.clientId);
@@ -175,7 +175,7 @@ export async function exchangeAuthorizationCode(body: Record<string, unknown>): 
 
   const user = await findSessionUser(record.userId);
   if (!user) throw new OAuthError("invalid_grant", "授权时那个账号已被删除或停用，重新授权。");
-  return issueTokens({ clientId: client.id, userId: user.id, email: user.email, scope: record.scope });
+  return issueTokens({ clientId: client.id, userId: user.id, username: user.username, scope: record.scope });
 }
 
 /** 刷新令牌换访问令牌：旧的那条当场作废（轮换），同一条用两次第二次必然失败。 */
@@ -193,5 +193,5 @@ export async function exchangeRefreshToken(body: Record<string, unknown>): Promi
 
   const user = await findSessionUser(record.userId);
   if (!user) throw new OAuthError("invalid_grant", "这个刷新令牌代表的账号已被删除或停用。");
-  return issueTokens({ clientId: client.id, userId: user.id, email: user.email, scope: record.scope });
+  return issueTokens({ clientId: client.id, userId: user.id, username: user.username, scope: record.scope });
 }
