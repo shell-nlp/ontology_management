@@ -165,7 +165,7 @@ pnpm dev
 ### 3. 首次初始化
 
 无需手动调用接口。首次访问平台时自动创建 `ontology_platform` Schema；若用户表为空，
-平台会用 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` 创建首个管理员。
+平台首次启动时会用 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` 创建管理员。默认之后由界面管理；把 `BOOTSTRAP_ADMIN_SYNC` 设为 `true` 后，每次启动都会把该账号密码、角色和启用状态强制同步为配置值（界面里的修改会被覆盖）。
 已有用户时不会重新创建，也不会因修改环境变量而重置密码。
 `POST /api/bootstrap` 暂时保留给旧调用方；自动初始化后调用它会返回 `409`。
 

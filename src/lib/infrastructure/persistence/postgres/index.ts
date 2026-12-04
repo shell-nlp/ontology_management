@@ -195,20 +195,35 @@ async function bootstrapPlatformSchema(source: DataSource) {
 }
 
 /**
- * 首次使用新平台库时自动创建管理员。
- * 检查与写入都在同一把 advisory lock 里，多个进程同时启动也不会各建一个；
- * 已有用户的库绝不重设密码。
+ * 按 `BOOTSTRAP_ADMIN_*` 准备管理员账号。
+ *
+ * - 平台库还没有用户：创建这个管理员。
+ * - 已有用户：默认什么都不做（界面管理为准）。
+ * - 已有用户且 `BOOTSTRAP_ADMIN_SYNC=true`：把该账号密码同步为配置值，并恢复为启用、admin 角色。
+ *
+ * 所以只有在显式打开开关时，配置文件才会覆盖界面对这个账号的修改。
+ * 检查与写入都在建库 advisory lock 里，多进程启动不会各建一个。
  */
 async function ensureBootstrapAdmin(source: DataSource) {
   const users = source.getRepository(PlatformUserEntity);
-  if (await users.count()) return;
+  const hasUsers = (await users.count()) > 0;
+  const sync = /^(1|true|yes|on)$/i.test(process.env.BOOTSTRAP_ADMIN_SYNC?.trim() ?? "");
+  if (hasUsers && !sync) return;
+
   const username = process.env.BOOTSTRAP_ADMIN_USERNAME?.trim().toLowerCase() ?? "";
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
   if (!username || !password) {
-    throw new Error("平台库还没有用户，请配置 BOOTSTRAP_ADMIN_USERNAME 和 BOOTSTRAP_ADMIN_PASSWORD。");
+    throw new Error("请配置 BOOTSTRAP_ADMIN_USERNAME 和 BOOTSTRAP_ADMIN_PASSWORD（BOOTSTRAP_ADMIN_SYNC=true 时用于同步管理员密码）。");
   }
-  // 首个账号拿内置的 admin 角色（roles 表由迁移 0004 建好并同步内置角色）。
-  await users.insert({ id: randomUUID(), username, passwordHash: await bcrypt.hash(password, 12), roleId: "admin", disabledAt: null });
+
+  const passwordHash = await bcrypt.hash(password, 12);
+  const existing = await users.findOne({ where: { username } });
+  if (existing) {
+    // hasUsers && sync=false 已经在上面返回，走到这里的已存在账号只可能是 sync=true。
+    await users.update({ id: existing.id }, { passwordHash, roleId: "admin", disabledAt: null });
+    return;
+  }
+  await users.insert({ id: randomUUID(), username, passwordHash, roleId: "admin", disabledAt: null });
 }
 
 /**
